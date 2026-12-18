@@ -191,6 +191,9 @@ async def admin_deposit_get_user(message: types.Message, state: FSMContext):
                     (username_input,))
                 found_user = cursor.fetchone()
 
+    found_username = None
+    found_full_name = None
+
     if not found_user:
         if username_input:
             await message.answer(
@@ -202,9 +205,16 @@ async def admin_deposit_get_user(message: types.Message, state: FSMContext):
             name_to_show = f"ID: {target_user_id}"
     else:
         target_user_id, db_username, db_full_name = found_user
+        found_username = db_username
+        found_full_name = db_full_name
         name_to_show = db_full_name or db_username or f"ID: {target_user_id}"
 
-    await state.update_data(target_user_id=target_user_id, name_to_show=name_to_show)
+    await state.update_data(
+        target_user_id=target_user_id,
+        name_to_show=name_to_show,
+        found_username=found_username,
+        found_full_name=found_full_name,
+    )
     await message.answer(
         f"👤 Выбран игрок: <b>{name_to_show}</b> (ID: <code>{target_user_id}</code>)\n\n"
         f"Введите сумму пополнения.\n"
@@ -233,6 +243,8 @@ async def admin_deposit_confirm(message: types.Message, state: FSMContext, bot: 
     data = await state.get_data()
     target_user_id = data["target_user_id"]
     name_to_show = data["name_to_show"]
+    found_username = data.get("found_username")
+    found_full_name = data.get("found_full_name")
 
     # Ставим флаг «в процессе»
     await state.set_state(WalletStates.processing)
@@ -250,18 +262,22 @@ async def admin_deposit_confirm(message: types.Message, state: FSMContext, bot: 
             if row is None:
                 current_balance = amount
                 cursor.execute("""
-                    INSERT INTO user_wallets (user_id, username, full_name, balance)
-                    VALUES (?, ?, ?, ?)
-                """, (target_user_id,
-                      message.from_user.username if target_user_id == message.from_user.id else None,
-                      name_to_show, current_balance))
+                               INSERT INTO user_wallets (user_id, username, full_name, balance)
+                               VALUES (?, ?, ?, ?)
+                               """, (target_user_id,
+                                     found_username or (
+                                         message.from_user.username if target_user_id == message.from_user.id else None),
+                                     found_full_name or name_to_show, current_balance))
             else:
                 current_balance = row[0] + amount
                 cursor.execute("""
-                    UPDATE user_wallets 
-                    SET balance = ?, updated_at = CURRENT_TIMESTAMP
-                    WHERE user_id = ?
-                """, (current_balance, target_user_id))
+                               UPDATE user_wallets
+                               SET balance    = ?,
+                                   username   = COALESCE(?, username),
+                                   full_name  = COALESCE(?, full_name),
+                                   updated_at = CURRENT_TIMESTAMP
+                               WHERE user_id = ?
+                               """, (current_balance, found_username, found_full_name, target_user_id))
 
             cursor.execute("""
                 INSERT INTO wallet_transactions (user_id, amount, type, comment)

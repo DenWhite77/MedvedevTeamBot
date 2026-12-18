@@ -312,8 +312,12 @@ async def cancel_event(callback: CallbackQuery, bot: Bot):
             else:
                 current_balance = wallet_row[0] + refund_amount
                 cursor.execute("""
-                    UPDATE user_wallets SET balance = ? WHERE user_id = ?
-                """, (current_balance, user.id))
+                    UPDATE user_wallets 
+                    SET balance = ?, 
+                        username = COALESCE(?, username),
+                        full_name = COALESCE(?, full_name)
+                    WHERE user_id = ?
+                """, (current_balance, user.username, user.full_name, user.id))
 
             cursor.execute("""
                 INSERT INTO wallet_transactions (user_id, amount, type, comment)
@@ -429,7 +433,13 @@ async def process_wallet_payment(callback: CallbackQuery, bot: Bot):
             return
 
         new_balance = balance - total_cost
-        cursor.execute("UPDATE user_wallets SET balance = ? WHERE user_id = ?", (new_balance, user.id))
+        cursor.execute("""
+            UPDATE user_wallets 
+            SET balance = ?, 
+                username = COALESCE(?, username),
+                full_name = COALESCE(?, full_name)
+            WHERE user_id = ?
+        """, (new_balance, user.username, user.full_name, user.id))
         cursor.execute("""
             INSERT INTO wallet_transactions (user_id, amount, type, comment)
             VALUES (?, ?, 'expense', ?)
