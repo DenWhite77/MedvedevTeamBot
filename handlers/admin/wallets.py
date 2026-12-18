@@ -77,6 +77,66 @@ async def admin_list_all_wallets(callback: types.CallbackQuery):
     await callback.answer()
 
 
+@router.callback_query(F.data == "admin_list_all_wallets_history")
+async def admin_list_all_wallets_history(callback: types.CallbackQuery):
+    """Выводит полную ведомость: все, у кого когда-либо был депозит (включая balance=0)."""
+        try:
+        with get_connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute("""
+                SELECT user_id, username, full_name, balance, updated_at
+                FROM user_wallets
+                ORDER BY
+                    CASE WHEN balance > 0 THEN 0
+                         WHEN balance = 0 THEN 1
+                         ELSE 2 END,
+                    balance DESC;
+            """)
+            wallets = cursor.fetchall()
+    except Exception as e:
+        logger.error(f"Ошибка при получении полной ведомости кошельков: {e}")
+        await callback.answer("❌ Ошибка при обращении к БД", show_alert=True)
+        return
+
+    if not wallets:
+        text = "<b>📜 Полная история депозитов:</b>\n\nЗаписей о депозитах пока нет."
+    else:
+        active = [w for w in wallets if w[3] > 0]
+        exhausted = [w for w in wallets if w[3] == 0]
+        negative = [w for w in wallets if w[3] < 0]
+
+        text = "<b>📜 Полная история депозитов:</b>\n\n"
+        if active:
+            text += f"<b>💰 Активные ({len(active)}):</b>\n"
+            for idx, (u_id, username, f_name, balance, _) in enumerate(active, 1):
+                name = f_name or username or f"ID: {u_id}"
+                user_ref = f"@{username}" if username else f"<code>{u_id}</code>"
+                text += f"{idx}. {name} ({user_ref}) — <b>{balance:,.2f} руб.</b>\n"
+            text += "\n"
+        if exhausted:
+            text += f"<b>⚪ Исчерпанные ({len(exhausted)}):</b>\n"
+            for idx, (u_id, username, f_name, balance, _) in enumerate(exhausted, 1):
+                name = f_name or username or f"ID: {u_id}"
+                user_ref = f"@{username}" if username else f"<code>{u_id}</code>"
+                text += f"{idx}. {name} ({user_ref}) — <b>0,00 руб.</b>\n"
+            text += "\n"
+        if negative:
+            text += f"<b>🔴 Отрицательный баланс ({len(negative)}):</b>\n"
+            for idx, (u_id, username, f_name, balance, _) in enumerate(negative, 1):
+                name = f_name or username or f"ID: {u_id}"
+                user_ref = f"@{username}" if username else f"<code>{u_id}</code>"
+                text += f"{idx}. {name} ({user_ref}) — <b>{balance:,.2f} руб.</b>\n"
+            text += "\n"
+        text += f"<i>Всего записей: {len(wallets)}</i>"
+
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="🔙 Назад", callback_data="admin_manage_wallets")]
+    ])
+
+    await callback.message.edit_text(text, parse_mode="HTML", reply_markup=kb)
+    await callback.answer()
+
+
 @router.callback_query(F.data == "admin_deposit_money")
 async def admin_deposit_start(callback: types.CallbackQuery, state: FSMContext):
     """Шаг 1: Просим админа прислать ID/Юзернейм или переслать сообщение игрока."""

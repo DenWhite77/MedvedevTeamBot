@@ -536,7 +536,8 @@ def get_admin_wallet_management_keyboard():
     """Меню управления депозитами для Леры."""
     keyboard = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="➕ Начислить / Списать баланс", callback_data="admin_deposit_money")],
-        [InlineKeyboardButton(text="📊 Список всех депозитов", callback_data="admin_list_wallets")],
+        [InlineKeyboardButton(text="📊 Активные депозиты", callback_data="admin_list_wallets")],
+        [InlineKeyboardButton(text="📜 Все, у кого был депозит", callback_data="admin_list_all_wallets_history")],
         [InlineKeyboardButton(text="🔙 Назад в меню", callback_data="back_to_menu")],
     ])
     return keyboard
