@@ -3,3 +3,4 @@ aiohttp==3.14.3
 aiofiles==25.1.0
 python-dotenv==1.2.2
 pydantic==2.13.5
+aiogram-calendar==X.Y.Z
