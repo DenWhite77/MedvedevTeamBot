@@ -80,7 +80,7 @@ async def admin_list_all_wallets(callback: types.CallbackQuery):
 @router.callback_query(F.data == "admin_list_all_wallets_history")
 async def admin_list_all_wallets_history(callback: types.CallbackQuery):
     """Выводит полную ведомость: все, у кого когда-либо был депозит (включая balance=0)."""
-        try:
+    try:
         with get_connection() as conn:
             cursor = conn.cursor()
             cursor.execute("""
