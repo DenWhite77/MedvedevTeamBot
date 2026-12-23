@@ -350,12 +350,15 @@ async def add_participant_process(message: Message, state: FSMContext, bot: Bot)
 
     # Если есть только username (без ID) — ищем в БД
     if not target_user_id and username_input:
+        username_input = username_input.lstrip("@").strip()
         with get_connection() as conn:
             cursor = conn.cursor()
-            cursor.execute(
-                "SELECT user_id, username, full_name FROM participants WHERE LOWER(username) = LOWER(?) LIMIT 1",
-                (username_input,)
-            )
+            cursor.execute("""
+                           SELECT user_id, username, full_name
+                           FROM participants
+                           WHERE LOWER(TRIM(username)) = LOWER(?)
+                              OR LOWER(TRIM(full_name)) = LOWER(?) LIMIT 1
+                           """, (username_input, username_input))
             row = cursor.fetchone()
             if not row:
                 await message.answer(
@@ -370,10 +373,14 @@ async def add_participant_process(message: Message, state: FSMContext, bot: Bot)
     if target_user_id and not full_name:
         try:
             chat = await bot.get_chat(target_user_id)
-            username_db = chat.username
-            full_name = chat.full_name
+            username_db = chat.username or username_db
+            full_name = chat.full_name or full_name
         except Exception as e:
             logger.warning(f"Не удалось получить инфо о {target_user_id}: {e}")
+
+        # Фолбэк: если имя так и не получили — сохраняем хотя бы "Игрок <id>"
+    if target_user_id and not full_name:
+        full_name = f"Игрок {target_user_id}"
 
     # Добавляем участника в БД
     ok = add_participant_by_admin(event_id, target_user_id, username_db, full_name)

@@ -9,6 +9,7 @@
 """
 import logging
 import sqlite3
+import html
 from urllib.parse import quote
 
 from aiogram import Router, F, Bot
@@ -63,12 +64,13 @@ def format_event_message(event, participants):
         paid = p[4]
         additional_players = p[5] if len(p) > 5 else 0
 
-        name = full_name or username or f"id{user_id}"
+        name = full_name or username or f"Игрок {user_id}"
+        safe_name = html.escape(name)
 
         friends_suffix = f" (+{additional_players})" if additional_players > 0 else ""
-        link = f'<a href="tg://user?id={user_id}">{name}</a>{friends_suffix}'
+        link = f'<a href="tg://user?id={user_id}">{safe_name}</a>{friends_suffix}'
         if username:
-            link += f' (@{username})'
+            link += f' (@{html.escape(username)})'
 
         marker = " 💳" if paid == 1 else ""
         count_increment = 1 + additional_players
@@ -114,10 +116,20 @@ async def join_event(callback: CallbackQuery, bot: Bot):
     user = callback.from_user
     success = add_participant(event_id, user.id, user.username or "", user.full_name or "")
     if not success:
-        await callback.answer("⚠️ Вы уже записаны на это событие!", show_alert=True)
-        return
-
-    await callback.answer("✅ Вы в резерве!")
+        # Уже есть — обновим имя/username, если раньше были пустые
+        with get_connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute("""
+                           UPDATE participants
+                           SET username  = COALESCE(NULLIF(?, ''), username),
+                               full_name = COALESCE(NULLIF(?, ''), full_name)
+                           WHERE event_id = ?
+                             AND user_id = ?
+                           """, (user.username or "", user.full_name or "", event_id, user.id))
+            conn.commit()
+        await callback.answer("✅ Вы уже записаны (данные обновлены)!")
+    else:
+        await callback.answer("✅ Вы в резерве!")
 
     # Обновляем список в группе
     participants = get_participants(event_id)
@@ -507,11 +519,13 @@ async def process_card_payment_request(callback: CallbackQuery, bot: Bot):
             """, (event_id, user.id, user.username or "", user.full_name or "", additional_players))
             conn.commit()
         except sqlite3.IntegrityError:
-            cursor.execute("""
-                UPDATE participants 
-                SET additional_players=? 
-                WHERE event_id=? AND user_id=?
-            """, (additional_players, event_id, user.id))
+            cursor.execute(
+                "UPDATE participants SET additional_players = ?, "
+                "username = COALESCE(NULLIF(?, ''), username), "
+                "full_name = COALESCE(NULLIF(?, ''), full_name) "
+                "WHERE event_id = ? AND user_id = ?",
+                (additional_players, user.username or "", user.full_name or "", event_id, user.id)
+            )
             conn.commit()
 
     # ЛС с реквизитами
